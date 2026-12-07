@@ -190,6 +190,9 @@ struct Session: Codable, Equatable, Identifiable {
     var chosenLift: Int? = nil
     var restEndsAt: Date? = nil
     var restLift: Int? = nil
+    /// A stopwatch running on a hold or a run, saved like the rest so it
+    /// comes back after the app closes. Empty on older saves too.
+    var clock: RunningClock? = nil
 
     var setsDone: Int {
         exercises.reduce(0) { $0 + $1.sets.filter(\.done).count }
@@ -240,6 +243,21 @@ struct Session: Codable, Equatable, Identifiable {
         }
         return nil
     }
+}
+
+/// A stopwatch she started on a hold or a run.
+///
+/// The start time rather than how long it has run, for the same reason a rest
+/// is saved as when it ends: the time since is worked out when she comes
+/// back, so the minutes the app spent closed are counted as the minutes of
+/// running they were. Which set it is for, so it comes back on that set and
+/// nowhere else, and what she was aiming at, because the stepper it was
+/// read from is not saved.
+struct RunningClock: Codable, Equatable {
+    var startedAt: Date
+    var lift: Int
+    var set: Int
+    var target: Int
 }
 
 // what logging a set meant, so the screen can answer it

@@ -31,6 +31,8 @@ struct LogView: View {
     @State private var resumeUntil: Date? = nil  // a rest carried over from before
     @State private var addingLift = false
     @State private var swappingLift = false
+    /// The stopwatch, on a lift counted in seconds or minutes.
+    @State private var timing = false
     @State private var confirmingFinish = false
     /// the lift picker, and why it is open. after rest when a lift is done, so
     /// the order is hers rather than the order they sit in; or from the lift's
@@ -191,6 +193,46 @@ struct LogView: View {
                 askWhatIsNext()
             }
         }
+        // the target is whatever the stepper says now, which is the plan
+        // unless she has changed it, and the time comes back into that same
+        // stepper. A false start or a Cancel hands back nothing and the
+        // number stays what it was.
+        .fullScreenCover(isPresented: $timing) {
+            if let session, let currentLift, let currentSet,
+               session.exercises.indices.contains(currentLift) {
+                let exercise = session.exercises[currentLift]
+                // a stopwatch still running from before the app closed, if it
+                // is this set's. It opens running, from when she pressed Start
+                let saved = session.clock.flatMap {
+                    $0.lift == currentLift && $0.set == currentSet ? $0 : nil
+                }
+                HoldTimerView(
+                    liftName: exercise.name,
+                    unit: exercise.unit,
+                    isHold: exercise.isHold,
+                    watch: Stopwatch(perCount: exercise.counted == .minutes ? 60 : 1,
+                                     target: saved?.target ?? Int(reps),
+                                     range: Int(exercise.countRange.lowerBound)...Int(exercise.countRange.upperBound),
+                                     startedAt: saved?.startedAt),
+                    onStart: { at in
+                        // timing a set she has already logged is a correction,
+                        // and a correction she has not finished is not saved
+                        // (see `correcting`), so neither is its clock
+                        if rewriting == nil {
+                            store.startClock(at: at, lift: currentLift, set: currentSet,
+                                             target: Int(reps))
+                        }
+                    }
+                ) { counted in
+                    store.clearClock()
+                    timing = false
+                    if let counted { reps = Double(counted) }
+                }
+            } else {
+                // never a blank cover with no way out of it
+                Color.clear.onAppear { timing = false }
+            }
+        }
         // on dismiss rather than on Cancel: swiping the sheet away is also
         // leaving it, and that path left a quick workout open with nothing in
         // it and no way to add anything without backing out of the screen
@@ -266,6 +308,15 @@ struct LogView: View {
                                setKey: "\(exercise.exerciseId)-\(currentSet)",
                                countLabel: exercise.countLabel, countUnit: exercise.unit,
                                countStep: exercise.countStep, countRange: exercise.countRange)
+
+                        // a hold or a run can be timed instead of typed in
+                        // afterwards. a ghost, not a second orange button:
+                        // Log set is still the one action, and the clock only
+                        // fills in the number above it
+                        if exercise.counted != .reps {
+                            Pill(title: "Time it", variant: .ghost) { timing = true }
+                                .accessibilityHint("Opens a stopwatch. Stopping it puts the time into \(exercise.countLabel)")
+                        }
 
                         // only before the first set. after that the steppers
                         // already show what you just did. this says why the
@@ -415,6 +466,19 @@ struct LogView: View {
            session?.exercises[lift].setsLeft == 0 {
             chosenLift = nil
         }
+        // a stopwatch that was running when the app closed comes back
+        // running, on the set it was timing. It was saved as when she pressed
+        // Start, so the clock reads what really passed, the minutes the app
+        // spent closed included. A clock with no set left to come back to is
+        // let go: the time has nowhere honest to land
+        if let clock = session?.clock {
+            if comesBack(clock) {
+                go(to: clock.lift)
+                timing = true
+                return
+            }
+            store.clearClock()
+        }
         guard let endsAt = session?.restEndsAt else { return }
         // a rest she ended from the Lock Screen is over, whatever the clock
         // still says. The press is written down rather than only announced
@@ -437,6 +501,14 @@ struct LogView: View {
             RestActivityController.stop()
             askWhatIsNext()
         }
+    }
+
+    /// Whether a saved stopwatch still has its set: the lift is there, and the
+    /// set it was timing is still that lift's next one. A set logged, dropped
+    /// or moved since is not the set the time was for.
+    private func comesBack(_ clock: RunningClock) -> Bool {
+        guard let session, session.exercises.indices.contains(clock.lift) else { return false }
+        return session.exercises[clock.lift].sets.firstIndex { !$0.done } == clock.set
     }
 
     /// The lift she was resting from is finished and there is more than one

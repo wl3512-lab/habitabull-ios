@@ -417,6 +417,8 @@ final class SessionStore {
         let count = sessions[i].exercises[e].sets.count
         sessions[i].exercises[e] = LoggedExercise(
             exerciseId: id, sets: startingSets(for: id, sets: count))
+        // a plank's stopwatch is not a leg press's
+        if sessions[i].clock?.lift == e { sessions[i].clock = nil }
         save()
     }
 
@@ -488,8 +490,10 @@ final class SessionStore {
               !sessions[i].exercises[e].sets.contains(where: \.done),
               sessions[i].exercises.count > 1 else { return }
         takenOut = TakenOut(lift: sessions[i].exercises.remove(at: e), at: e)
-        // where she was is now a different lift, or none
+        // where she was is now a different lift, or none, and so is the lift
+        // a saved stopwatch points at: every lift after this one moved up
         sessions[i].chosenLift = nil
+        sessions[i].clock = nil
         save()
     }
 
@@ -519,6 +523,11 @@ final class SessionStore {
         guard let i = openIndex, sessions[i].exercises.indices.contains(e),
               sessions[i].exercises[e].canDropSet else { return }
         sessions[i].exercises[e].sets.removeLast()
+        // nor a stopwatch on a set that is no longer there
+        if let clock = sessions[i].clock, clock.lift == e,
+           clock.set >= sessions[i].exercises[e].sets.count {
+            sessions[i].clock = nil
+        }
         save()
     }
 
@@ -537,6 +546,23 @@ final class SessionStore {
         save()
     }
 
+    /// Remembered so a timed hold or run survives the app closing, the way a
+    /// rest does. A forty minute run is done with the phone locked in a
+    /// pocket, which is exactly when iOS is likeliest to close the app, and
+    /// before this the time went with it.
+    func startClock(at startedAt: Date, lift: Int, set: Int, target: Int) {
+        guard let i = openIndex, sessions[i].exercises.indices.contains(lift),
+              sessions[i].exercises[lift].sets.indices.contains(set) else { return }
+        sessions[i].clock = RunningClock(startedAt: startedAt, lift: lift, set: set, target: target)
+        save()
+    }
+
+    func clearClock() {
+        guard let i = openIndex, sessions[i].clock != nil else { return }
+        sessions[i].clock = nil
+        save()
+    }
+
     func setChosenLift(_ lift: Int?) {
         guard let i = openIndex, sessions[i].chosenLift != lift else { return }
         sessions[i].chosenLift = lift
@@ -548,6 +574,7 @@ final class SessionStore {
         sessions[i].completedAt = .now
         sessions[i].restEndsAt = nil
         sessions[i].restLift = nil
+        sessions[i].clock = nil
         openId = nil
         save()
     }
