@@ -103,8 +103,16 @@ final class TimingTests: XCTestCase {
 
     /// A quick workout with a plank in it, on the log screen, and the
     /// seconds stepper she logs from.
+    ///
+    /// December testing took "Quick workout instead" off a planned day, so
+    /// this starts from the phone that has not agreed to a week, where the
+    /// quick workout is the one action on Today (as WorkoutFlowTests does).
     private func openAPlank(line: UInt = #line) -> XCUIElement {
-        let quick = app.buttons["Quick workout instead"]
+        app.terminate()
+        app.launchArguments = ["-uitest-skip-opening", "-uitest-reset", "-uitest-onboarded",
+                               "-uitest-noweek", "-uitest-hold-beats"]
+        app.launch()
+        let quick = app.buttons["Start a quick workout"]
         XCTAssertTrue(quick.waitForExistence(timeout: 30), "no way into a quick workout", line: line)
         quick.tap()
 
